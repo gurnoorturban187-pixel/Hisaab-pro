@@ -47,3 +47,16 @@ Cloud sync currently stores each account's app data as one JSON document. This i
 
 ### Version 4.0 notes
 Legacy sales and purchase records without a GST rate are treated as 0% in the estimate. Invoice drafts do not yet include a verified GSTIN, business address, HSN/SAC classification, place-of-supply logic or legally validated invoice numbering. Do not use these drafts as final statutory tax invoices without completing and verifying those details.
+
+
+## Version 4.2 — resilience and cloud traffic smoothing
+- Cloud saves are debounced (700 ms) so rapid local changes are coalesced instead of each change immediately sending a database write.
+- Cloud writes are serialized and transient failures (network errors, timeouts, HTTP 408/429/5xx) receive bounded exponential-backoff retries.
+- Offline/online browser events update sync status; local changes remain in the browser while offline and the latest pending data is retried after connectivity returns.
+- Initial cloud loading has a timeout and falls back to local-only mode with a visible message rather than leaving the workspace stuck indefinitely.
+- Realtime cache writes and authentication requests have defensive error handling.
+- A React error boundary provides a recovery screen for unexpected UI rendering failures.
+- Footer and setup screen identify Version 4.2.
+
+### Important capacity and data-integrity limits
+This release improves client-side request smoothing and recovery; it does **not** prove a specific concurrent-user capacity or provide server-side rate limiting, autoscaling, a durable offline write queue, or conflict-free multi-device editing. The current Supabase design stores one JSON document per user, so simultaneous edits from multiple devices can still overwrite one another. For production traffic, add server-side validation/rate limits, monitoring and alerts, database backups, load tests, and move high-volume records to normalized tables with transactional writes and conflict handling. Do not use this release as evidence of a tested high-traffic production service.
