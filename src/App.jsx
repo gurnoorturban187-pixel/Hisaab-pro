@@ -43,7 +43,7 @@ export default function App() {
   const [showSearch, setShowSearch] = useState(false)
 
   useEffect(() => {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)) } catch { setNotice('Storage is full. Export a backup and clear old data.') }
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); window.dispatchEvent(new CustomEvent('hisaabpro:data-updated', { detail: data })) } catch { setNotice('Storage is full. Export a backup and clear old data.') }
   }, [data])
 
   const salesTotal = data.sales.reduce((s, x) => s + Number(x.amount || 0), 0)
