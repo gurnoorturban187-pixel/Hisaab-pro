@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
 import { Cloud, LockKeyhole, Mail, ShieldCheck, LogIn, UserPlus, LogOut } from 'lucide-react'
 
@@ -6,6 +6,10 @@ const url = import.meta.env.VITE_SUPABASE_URL
 const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
 const supabase = url && anonKey ? createClient(url, anonKey) : null
 const STORAGE_KEY = 'hisaabpro-v1'
+const withTimeout = (request, ms, message) => new Promise((resolve, reject) => {
+  const timer = window.setTimeout(() => reject(new Error(message)), ms)
+  Promise.resolve(request).then(value => { window.clearTimeout(timer); resolve(value) }, error => { window.clearTimeout(timer); reject(error) })
+})
 
 const initialData = {
   sales: [], purchases: [], expenses: [],
@@ -29,10 +33,11 @@ export default function AuthGate() {
     setSyncEnabled(false)
     setSyncState('Loading your business data…')
     try {
-      const result = await Promise.race([
+      const result = await withTimeout(
         supabase.from('business_data').select('data').eq('user_id', activeUser.id).maybeSingle(),
-        new Promise((_, reject) => window.setTimeout(() => reject(new Error('Cloud request timed out. Check your connection and retry.')), 12000))
-      ])
+        12000,
+        'Cloud request timed out. Check your connection and retry.'
+      )
       if (result.error) throw result.error
       if (result.data?.data) {
         try { localStorage.setItem(STORAGE_KEY, JSON.stringify(result.data.data)) }
@@ -43,8 +48,11 @@ export default function AuthGate() {
           const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null')
           if (saved && typeof saved === 'object') localData = { ...initialData, ...saved }
         } catch { /* use starter data */ }
-        const { error: saveError } = await supabase.from('business_data')
-          .upsert({ user_id: activeUser.id, data: localData }, { onConflict: 'user_id' })
+        const { error: saveError } = await withTimeout(
+          supabase.from('business_data').upsert({ user_id: activeUser.id, data: localData }, { onConflict: 'user_id' }),
+          12000,
+          'Initial cloud save timed out.'
+        )
         if (saveError) throw saveError
         try { localStorage.setItem(STORAGE_KEY, JSON.stringify(localData)) } catch { /* cloud copy remains safe */ }
       }
@@ -98,10 +106,11 @@ export default function AuthGate() {
           let lastError
           for (let attempt = 0; attempt < 4; attempt += 1) {
             try {
-              const result = await Promise.race([
+              const result = await withTimeout(
                 supabase.from('business_data').upsert({ user_id: user.id, data: payload }, { onConflict: 'user_id' }),
-                new Promise((_, reject) => window.setTimeout(() => reject(new Error('Cloud save timed out')), 12000))
-              ])
+                12000,
+                'Cloud save timed out'
+              )
               if (result.error) throw result.error
               if (!disposed) setSyncState('All changes saved')
               return
