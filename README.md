@@ -37,3 +37,13 @@ Built with React and Vite.
 Only the public anon/publishable key belongs in frontend environment variables. Never expose a Supabase service-role key.
 
 Cloud sync currently stores each account's app data as one JSON document. This is a first cloud-sync foundation; concurrent editing from multiple devices, audit history, team roles, and a normalized accounting database are future upgrades. Keep regular exports until the cloud flow has been tested with real data.
+
+
+## Version 4.0 — advanced business tools
+- Visible application footer updated to Version 4.0.
+- GST estimate page calculates output GST on sales and input GST on purchases using the rate selected on each new transaction (0%, 5%, 12%, 18%, or 28%). The entered amount is treated as the taxable value before GST.
+- Sales records include a Generate Invoice action with a print / Save PDF flow.
+- GST report clearly labels its figures as estimates and warns that it is not a filed GST return or a substitute for accountant review.
+
+### Version 4.0 notes
+Legacy sales and purchase records without a GST rate are treated as 0% in the estimate. Invoice drafts do not yet include a verified GSTIN, business address, HSN/SAC classification, place-of-supply logic or legally validated invoice numbering. Do not use these drafts as final statutory tax invoices without completing and verifying those details.
