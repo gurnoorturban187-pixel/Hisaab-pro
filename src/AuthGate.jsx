@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
 import { Cloud, LockKeyhole, Mail, ShieldCheck, LogIn, UserPlus, LogOut } from 'lucide-react'
 
@@ -28,35 +28,34 @@ export default function AuthGate() {
     setReady(false)
     setSyncEnabled(false)
     setSyncState('Loading your business data…')
-    const { data: cloudRow, error } = await supabase
-      .from('business_data').select('data').eq('user_id', activeUser.id).maybeSingle()
-    if (error) {
-      setMessage('Database setup is incomplete. App is in local-only mode until the database is fixed.')
-      setSyncState('Cloud unavailable · local-only mode')
-      setReady(true)
-      return
-    }
-    if (cloudRow?.data) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(cloudRow.data))
-    } else {
-      let localData = initialData
-      try {
-        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null')
-        if (saved && typeof saved === 'object') localData = { ...initialData, ...saved }
-      } catch { /* use starter data */ }
-      const { error: saveError } = await supabase.from('business_data')
-        .upsert({ user_id: activeUser.id, data: localData }, { onConflict: 'user_id' })
-      if (saveError) {
-        setMessage('Could not move this device data to the cloud. App is in local-only mode.')
-        setSyncState('Cloud save unavailable · local-only mode')
-        setReady(true)
-        return
+    try {
+      const result = await Promise.race([
+        supabase.from('business_data').select('data').eq('user_id', activeUser.id).maybeSingle(),
+        new Promise((_, reject) => window.setTimeout(() => reject(new Error('Cloud request timed out. Check your connection and retry.')), 12000))
+      ])
+      if (result.error) throw result.error
+      if (result.data?.data) {
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(result.data.data)) }
+        catch { setMessage('Cloud data loaded, but this device could not cache it. Keep a cloud connection active.') }
+      } else {
+        let localData = initialData
+        try {
+          const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null')
+          if (saved && typeof saved === 'object') localData = { ...initialData, ...saved }
+        } catch { /* use starter data */ }
+        const { error: saveError } = await supabase.from('business_data')
+          .upsert({ user_id: activeUser.id, data: localData }, { onConflict: 'user_id' })
+        if (saveError) throw saveError
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(localData)) } catch { /* cloud copy remains safe */ }
       }
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(localData))
+      setSyncEnabled(true)
+      setSyncState(navigator.onLine ? 'Cloud sync is active' : 'Offline · changes will wait to sync')
+    } catch (error) {
+      setMessage('Cloud is temporarily unavailable. Your local records are kept on this device. ' + (error?.message || 'Please retry later.'))
+      setSyncState('Cloud unavailable · local-only mode')
+    } finally {
+      setReady(true)
     }
-    setSyncEnabled(true)
-    setSyncState('Cloud sync is active')
-    setReady(true)
   }
 
   useEffect(() => {
@@ -82,15 +81,62 @@ export default function AuthGate() {
 
   useEffect(() => {
     if (!supabase || !user || !ready || !syncEnabled) return
-    const save = async (event) => {
-      setSyncState('Saving to cloud…')
-      const { error } = await supabase.from('business_data')
-        .upsert({ user_id: user.id, data: event.detail }, { onConflict: 'user_id' })
-      setSyncState(error ? 'Cloud save failed — export a backup' : 'All changes saved')
+    let timer
+    let latestData = null
+    let queue = Promise.resolve()
+    let disposed = false
+    const save = (event) => {
+      latestData = event.detail
+      if (!navigator.onLine) { setSyncState('Offline · changes saved on this device'); return }
+      setSyncState('Changes waiting to sync…')
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        const payload = latestData
+        queue = queue.then(async () => {
+          if (disposed || !payload) return
+          setSyncState('Saving to cloud…')
+          let lastError
+          for (let attempt = 0; attempt < 4; attempt += 1) {
+            try {
+              const result = await Promise.race([
+                supabase.from('business_data').upsert({ user_id: user.id, data: payload }, { onConflict: 'user_id' }),
+                new Promise((_, reject) => window.setTimeout(() => reject(new Error('Cloud save timed out')), 12000))
+              ])
+              if (result.error) throw result.error
+              if (!disposed) setSyncState('All changes saved')
+              return
+            } catch (error) {
+              lastError = error
+              const status = Number(error?.status || error?.statusCode || 0)
+              const retryable = !status || status === 408 || status === 429 || status >= 500
+              if (!retryable || attempt === 3) break
+              await new Promise(resolve => window.setTimeout(resolve, Math.min(8000, 600 * (2 ** attempt)) + Math.floor(Math.random() * 300)))
+            }
+          }
+          if (!disposed) setSyncState('Cloud save failed · local copy kept; retry when online')
+          console.warn('HisaabPro cloud sync failed:', lastError?.message || lastError)
+        }).catch(error => {
+          if (!disposed) setSyncState('Cloud save failed · local copy kept')
+          console.warn('HisaabPro sync queue error:', error)
+        })
+      }, 700)
     }
+    const online = () => {
+      setSyncState('Back online · syncing latest changes…')
+      if (latestData) save({ detail: latestData })
+    }
+    const offline = () => setSyncState('Offline · changes saved on this device')
     window.addEventListener('hisaabpro:data-updated', save)
-    return () => window.removeEventListener('hisaabpro:data-updated', save)
-  }, [user, ready])
+    window.addEventListener('online', online)
+    window.addEventListener('offline', offline)
+    return () => {
+      disposed = true
+      window.clearTimeout(timer)
+      window.removeEventListener('hisaabpro:data-updated', save)
+      window.removeEventListener('online', online)
+      window.removeEventListener('offline', offline)
+    }
+  }, [user, ready, syncEnabled])
 
   useEffect(() => {
     if (!supabase || !user || !ready || !syncEnabled) return
@@ -101,8 +147,13 @@ export default function AuthGate() {
       }, payload => {
         const cloudData = payload.new?.data
         if (!cloudData) return
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(cloudData))
-        window.dispatchEvent(new CustomEvent('hisaabpro:cloud-updated', { detail: cloudData }))
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(cloudData))
+          window.dispatchEvent(new CustomEvent('hisaabpro:cloud-updated', { detail: cloudData }))
+        } catch (error) {
+          setSyncState('Cloud update received · device storage unavailable')
+          console.warn('HisaabPro local cache update failed:', error)
+        }
       }).subscribe()
     return () => { supabase.removeChannel(channel) }
   }, [user, ready, syncEnabled])
@@ -111,17 +162,22 @@ export default function AuthGate() {
     event.preventDefault()
     if (!supabase) return
     setBusy(true); setMessage('')
-    const result = mode === 'signup'
-      ? await supabase.auth.signUp({ email: email.trim(), password })
-      : await supabase.auth.signInWithPassword({ email: email.trim(), password })
-    if (result.error) setMessage(result.error.message)
-    else if (mode === 'signup' && !result.data.session) setMessage('Account created. Check your email to confirm, then log in.')
-    else setMessage('Account ready. Loading your business…')
-    setBusy(false)
+    try {
+      const result = mode === 'signup'
+        ? await supabase.auth.signUp({ email: email.trim(), password })
+        : await supabase.auth.signInWithPassword({ email: email.trim(), password })
+      if (result.error) setMessage(result.error.message)
+      else if (mode === 'signup' && !result.data.session) setMessage('Account created. Check your email to confirm, then log in.')
+      else setMessage('Account ready. Loading your business…')
+    } catch (error) {
+      setMessage('Could not reach the sign-in service. Check your internet connection and try again.')
+    } finally {
+      setBusy(false)
+    }
   }
 
   if (!supabase) return <div className="auth-screen"><div className="auth-card setup-card">
-    <div className="auth-brand"><span>H</span><div><b>HisaabPro</b><small>VERSION 3.0 · CLOUD EDITION</small></div></div>
+    <div className="auth-brand"><span>H</span><div><b>HisaabPro</b><small>VERSION 4.2 · RESILIENT CLOUD</small></div></div>
     <div className="auth-icon"><Cloud size={25}/></div>
     <h1>Connect your secure cloud</h1>
     <p>Login and cloud sync are ready in the app code. One-time Supabase setup is needed to activate them.</p>
