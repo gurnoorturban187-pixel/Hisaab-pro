@@ -119,7 +119,7 @@ export default function App() {
     w.document.close()
     w.focus()
   }
-  const escapeHtml = value => String(value ?? '').replace(/[&<>\"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[ch]))
+  const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))
   const outputGst = data.sales.reduce((sum, row) => sum + Number(row.amount || 0) * Number(row.gstRate || 0) / 100, 0)
   const inputGst = data.purchases.reduce((sum, row) => sum + Number(row.amount || 0) * Number(row.gstRate || 0) / 100, 0)
   const gstPayable = outputGst - inputGst
