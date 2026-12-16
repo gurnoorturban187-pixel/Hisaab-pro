@@ -1,0 +1,159 @@
+import { useEffect, useState } from 'react'
+import { createClient } from '@supabase/supabase-js'
+import { Cloud, LockKeyhole, Mail, ShieldCheck, LogIn, UserPlus, LogOut } from 'lucide-react'
+
+const url = import.meta.env.VITE_SUPABASE_URL
+const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
+const supabase = url && anonKey ? createClient(url, anonKey) : null
+const STORAGE_KEY = 'hisaabpro-v1'
+
+const initialData = {
+  sales: [], purchases: [], expenses: [],
+  products: [{ id: 1, name: 'Sample product', sku: 'SKU-001', price: 499, cost: 320, stock: 18 }],
+  customers: [{ id: 1, name: 'Walk-in customer', phone: '', due: 0 }]
+}
+
+export default function AuthGate() {
+  const [user, setUser] = useState(null)
+  const [ready, setReady] = useState(false)
+  const [mode, setMode] = useState('login')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [message, setMessage] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [syncState, setSyncState] = useState('Connecting securely…')
+  const [syncEnabled, setSyncEnabled] = useState(false)
+
+  const loadBusinessData = async (activeUser) => {
+    setReady(false)
+    setSyncEnabled(false)
+    setSyncState('Loading your business data…')
+    const { data: cloudRow, error } = await supabase
+      .from('business_data').select('data').eq('user_id', activeUser.id).maybeSingle()
+    if (error) {
+      setMessage('Database setup is incomplete. App is in local-only mode until the database is fixed.')
+      setSyncState('Cloud unavailable · local-only mode')
+      setReady(true)
+      return
+    }
+    if (cloudRow?.data) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(cloudRow.data))
+    } else {
+      let localData = initialData
+      try {
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null')
+        if (saved && typeof saved === 'object') localData = { ...initialData, ...saved }
+      } catch { /* use starter data */ }
+      const { error: saveError } = await supabase.from('business_data')
+        .upsert({ user_id: activeUser.id, data: localData }, { onConflict: 'user_id' })
+      if (saveError) {
+        setMessage('Could not move this device data to the cloud. App is in local-only mode.')
+        setSyncState('Cloud save unavailable · local-only mode')
+        setReady(true)
+        return
+      }
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(localData))
+    }
+    setSyncEnabled(true)
+    setSyncState('Cloud sync is active')
+    setReady(true)
+  }
+
+  useEffect(() => {
+    if (!supabase) return
+    let alive = true
+    supabase.auth.getSession().then(async ({ data: { session } }) => {
+      if (!alive) return
+      setUser(session?.user ?? null)
+      if (session?.user) await loadBusinessData(session.user)
+      else setReady(true)
+    })
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!alive) return
+      setUser(session?.user ?? null)
+      if (session?.user) {
+        window.setTimeout(() => { if (alive) loadBusinessData(session.user) }, 0)
+      } else {
+        setReady(true)
+      }
+    })
+    return () => { alive = false; listener.subscription.unsubscribe() }
+  }, [])
+
+  useEffect(() => {
+    if (!supabase || !user || !ready || !syncEnabled) return
+    const save = async (event) => {
+      setSyncState('Saving to cloud…')
+      const { error } = await supabase.from('business_data')
+        .upsert({ user_id: user.id, data: event.detail }, { onConflict: 'user_id' })
+      setSyncState(error ? 'Cloud save failed — export a backup' : 'All changes saved')
+    }
+    window.addEventListener('hisaabpro:data-updated', save)
+    return () => window.removeEventListener('hisaabpro:data-updated', save)
+  }, [user, ready])
+
+  useEffect(() => {
+    if (!supabase || !user || !ready || !syncEnabled) return
+    const channel = supabase.channel('hisaabpro-business-' + user.id)
+      .on('postgres_changes', {
+        event: '*', schema: 'public', table: 'business_data',
+        filter: 'user_id=eq.' + user.id
+      }, payload => {
+        const cloudData = payload.new?.data
+        if (!cloudData) return
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(cloudData))
+        window.dispatchEvent(new CustomEvent('hisaabpro:cloud-updated', { detail: cloudData }))
+      }).subscribe()
+    return () => { supabase.removeChannel(channel) }
+  }, [user, ready, syncEnabled])
+
+  const submit = async (event) => {
+    event.preventDefault()
+    if (!supabase) return
+    setBusy(true); setMessage('')
+    const result = mode === 'signup'
+      ? await supabase.auth.signUp({ email: email.trim(), password })
+      : await supabase.auth.signInWithPassword({ email: email.trim(), password })
+    if (result.error) setMessage(result.error.message)
+    else if (mode === 'signup' && !result.data.session) setMessage('Account created. Check your email to confirm, then log in.')
+    else setMessage('Account ready. Loading your business…')
+    setBusy(false)
+  }
+
+  if (!supabase) return <div className="auth-screen"><div className="auth-card setup-card">
+    <div className="auth-brand"><span>H</span><div><b>HisaabPro</b><small>VERSION 3.0 · CLOUD EDITION</small></div></div>
+    <div className="auth-icon"><Cloud size={25}/></div>
+    <h1>Connect your secure cloud</h1>
+    <p>Login and cloud sync are ready in the app code. One-time Supabase setup is needed to activate them.</p>
+    <ol><li>Create a free Supabase project.</li><li>Run the SQL file <b>supabase/schema.sql</b> in its SQL Editor.</li><li>Add the Project URL and anon key as Vercel environment variables:</li></ol>
+    <div className="env-code">VITE_SUPABASE_URL<br/>VITE_SUPABASE_ANON_KEY</div>
+    <a className="auth-primary setup-link" href="https://supabase.com/dashboard" target="_blank" rel="noreferrer">Open Supabase dashboard</a>
+    <small className="auth-foot">Never put a service-role key in the browser or in GitHub.</small>
+  </div></div>
+
+  if (user && ready) return <><div className="cloud-status"><span><Cloud size={14}/>{syncState}</span><button onClick={() => supabase.auth.signOut()}><LogOut size={14}/> Sign out</button></div><div className="signed-in-app"><DashboardWithSync /></div></>
+
+  if (user && !ready) return <div className="auth-screen"><div className="auth-card"><div className="auth-icon"><Cloud size={25}/></div><h1>Preparing your workspace</h1><p>{syncState}</p></div></div>
+
+  return <div className="auth-screen"><div className="auth-card">
+    <div className="auth-brand"><span>H</span><div><b>HisaabPro</b><small>BUSINESS MANAGER</small></div></div>
+    <div className="auth-icon"><LockKeyhole size={25}/></div>
+    <h1>{mode === 'signup' ? 'Create your account' : 'Welcome back'}</h1>
+    <p>{mode === 'signup' ? 'Start keeping your business books safely in the cloud.' : 'Sign in to access your business from any device.'}</p>
+    <form onSubmit={submit} className="auth-form">
+      <label><span><Mail size={15}/> Email address</span><input type="email" autoComplete="email" required value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com"/></label>
+      <label><span><LockKeyhole size={15}/> Password</span><input type="password" autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} minLength="8" required value={password} onChange={e=>setPassword(e.target.value)} placeholder="At least 8 characters"/></label>
+      <button className="auth-primary" disabled={busy}>{busy ? 'Please wait…' : mode === 'signup' ? <><UserPlus size={17}/> Create account</> : <><LogIn size={17}/> Sign in</>}</button>
+    </form>
+    {message && <div className="auth-message">{message}</div>}
+    <div className="auth-switch">{mode === 'signup' ? 'Already have an account?' : 'New to HisaabPro?'} <button onClick={()=>{setMode(mode === 'signup' ? 'login' : 'signup');setMessage('')}}>{mode === 'signup' ? 'Sign in' : 'Create account'}</button></div>
+    <div className="auth-secure"><ShieldCheck size={15}/> Your business data is private to your account.</div>
+  </div></div>
+}
+
+function DashboardWithSync() {
+  // The dashboard dispatches this event whenever its local data changes.
+  return <Dashboard />
+}
+
+import Dashboard from './App.jsx'
