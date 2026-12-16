@@ -22,14 +22,17 @@ export default function AuthGate() {
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [syncState, setSyncState] = useState('Connecting securely…')
+  const [syncEnabled, setSyncEnabled] = useState(false)
 
   const loadBusinessData = async (activeUser) => {
     setReady(false)
+    setSyncEnabled(false)
     setSyncState('Loading your business data…')
     const { data: cloudRow, error } = await supabase
       .from('business_data').select('data').eq('user_id', activeUser.id).maybeSingle()
     if (error) {
-      setMessage('Database setup is incomplete. Please check the HisaabPro database SQL setup.')
+      setMessage('Database setup is incomplete. App is in local-only mode until the database is fixed.')
+      setSyncState('Cloud unavailable · local-only mode')
       setReady(true)
       return
     }
@@ -44,12 +47,14 @@ export default function AuthGate() {
       const { error: saveError } = await supabase.from('business_data')
         .upsert({ user_id: activeUser.id, data: localData }, { onConflict: 'user_id' })
       if (saveError) {
-        setMessage('Could not move this device data to the cloud. Check database permissions.')
+        setMessage('Could not move this device data to the cloud. App is in local-only mode.')
+        setSyncState('Cloud save unavailable · local-only mode')
         setReady(true)
         return
       }
       localStorage.setItem(STORAGE_KEY, JSON.stringify(localData))
     }
+    setSyncEnabled(true)
     setSyncState('Cloud sync is active')
     setReady(true)
   }
@@ -76,7 +81,7 @@ export default function AuthGate() {
   }, [])
 
   useEffect(() => {
-    if (!supabase || !user || !ready) return
+    if (!supabase || !user || !ready || !syncEnabled) return
     const save = async (event) => {
       setSyncState('Saving to cloud…')
       const { error } = await supabase.from('business_data')
@@ -86,6 +91,21 @@ export default function AuthGate() {
     window.addEventListener('hisaabpro:data-updated', save)
     return () => window.removeEventListener('hisaabpro:data-updated', save)
   }, [user, ready])
+
+  useEffect(() => {
+    if (!supabase || !user || !ready || !syncEnabled) return
+    const channel = supabase.channel('hisaabpro-business-' + user.id)
+      .on('postgres_changes', {
+        event: '*', schema: 'public', table: 'business_data',
+        filter: 'user_id=eq.' + user.id
+      }, payload => {
+        const cloudData = payload.new?.data
+        if (!cloudData) return
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(cloudData))
+        window.dispatchEvent(new CustomEvent('hisaabpro:cloud-updated', { detail: cloudData }))
+      }).subscribe()
+    return () => { supabase.removeChannel(channel) }
+  }, [user, ready, syncEnabled])
 
   const submit = async (event) => {
     event.preventDefault()
