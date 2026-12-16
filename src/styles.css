@@ -15,3 +15,5 @@
 @media(max-width:520px){.auth-card{padding:23px 20px;border-radius:18px}.auth-card h1{font-size:23px}.cloud-status{padding:0 12px}}
 
 .gst-note{padding:14px 16px;background:#fff8e9;border:1px solid #f4e5c5;border-radius:10px;color:#866a35;font-size:11px;line-height:1.65}.gst-breakdown{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:18px}.gst-breakdown div{padding:15px;border:1px solid #e8edf1;border-radius:10px;display:grid;gap:7px}.gst-breakdown span{font-size:10px;color:#8490a0}.gst-breakdown b{font:800 18px Manrope;color:#26364a}.invoice-btn{width:29px;height:29px;display:inline-grid;place-items:center;background:#eaf8f2;border:0;border-radius:7px;color:#159b76;margin-right:4px}.table-actions{white-space:nowrap}@media(max-width:760px){.gst-breakdown{grid-template-columns:1fr}.gst-breakdown b{font-size:16px}}
+
+.monthly-report{margin:16px 0}
