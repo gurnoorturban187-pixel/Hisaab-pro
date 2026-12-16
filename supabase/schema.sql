@@ -40,3 +40,17 @@ drop trigger if exists business_data_updated_at on public.business_data;
 create trigger business_data_updated_at
 before update on public.business_data
 for each row execute procedure public.set_business_data_updated_at();
+
+
+-- Enable live updates for signed-in devices. Safe to run more than once.
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'business_data'
+  ) then
+    alter publication supabase_realtime add table public.business_data;
+  end if;
+end $$;
