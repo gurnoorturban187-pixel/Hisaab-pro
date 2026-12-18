@@ -30,7 +30,7 @@ const withTimeout = (request, ms, message) => new Promise((resolve, reject) => {
 })
 
 const initialData = {
-  sales: [], purchases: [], expenses: [], products: [], customers: []
+  sales: [], purchases: [], expenses: [], products: [], customers: [], businessName: 'My Business'
 }
 
 function friendlyAuthError(error) {
