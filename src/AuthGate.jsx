@@ -1,14 +1,31 @@
 import { useEffect, useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
-import { Cloud, LockKeyhole, Mail, ShieldCheck, LogIn, UserPlus, LogOut } from 'lucide-react'
+import {
+  Cloud, LockKeyhole, Mail, ShieldCheck, LogIn, UserPlus, LogOut,
+  Eye, EyeOff, KeyRound, RefreshCw, AlertCircle, CheckCircle2
+} from 'lucide-react'
+import Dashboard from './App.jsx'
 
 const url = import.meta.env.VITE_SUPABASE_URL
 const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
-const supabase = url && anonKey ? createClient(url, anonKey) : null
+const supabase = url && anonKey
+  ? createClient(url, anonKey, {
+      auth: {
+        flowType: 'pkce',
+        autoRefreshToken: true,
+        persistSession: true,
+        detectSessionInUrl: true
+      }
+    })
+  : null
+
 const STORAGE_KEY = 'hisaabpro-v1'
 const withTimeout = (request, ms, message) => new Promise((resolve, reject) => {
   const timer = window.setTimeout(() => reject(new Error(message)), ms)
-  Promise.resolve(request).then(value => { window.clearTimeout(timer); resolve(value) }, error => { window.clearTimeout(timer); reject(error) })
+  Promise.resolve(request).then(
+    value => { window.clearTimeout(timer); resolve(value) },
+    error => { window.clearTimeout(timer); reject(error) }
+  )
 })
 
 const initialData = {
@@ -17,21 +34,43 @@ const initialData = {
   customers: [{ id: 1, name: 'Walk-in customer', phone: '', due: 0 }]
 }
 
+function friendlyAuthError(error) {
+  const code = error?.code || error?.message || ''
+  if (/invalid login credentials/i.test(code)) return 'Email or password is incorrect. Check both and try again.'
+  if (/email not confirmed/i.test(code)) return 'Please confirm your email using the link we sent before signing in.'
+  if (/user already registered/i.test(code)) return 'An account with this email already exists. Try signing in instead.'
+  if (/password.*(weak|short)|at least 6 characters/i.test(code)) return 'Choose a stronger password with at least 8 characters.'
+  if (/rate limit|too many requests/i.test(code)) return 'Too many attempts. Please wait a little while and try again.'
+  if (/network|fetch/i.test(code)) return 'Connection problem. Check your internet and try again.'
+  return error?.message || 'The request could not be completed. Please try again.'
+}
+
 export default function AuthGate() {
   const [user, setUser] = useState(null)
+  const [sessionChecked, setSessionChecked] = useState(false)
   const [ready, setReady] = useState(false)
   const [mode, setMode] = useState('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [message, setMessage] = useState('')
+  const [messageType, setMessageType] = useState('info')
   const [busy, setBusy] = useState(false)
   const [syncState, setSyncState] = useState('Connecting securely…')
   const [syncEnabled, setSyncEnabled] = useState(false)
+  const [cloudError, setCloudError] = useState('')
 
-  const loadBusinessData = async (activeUser) => {
+  const notify = (text, type = 'info') => {
+    setMessage(text)
+    setMessageType(type)
+  }
+
+  const loadBusinessData = async activeUser => {
     setReady(false)
     setSyncEnabled(false)
-    setSyncState('Loading your business data…')
+    setCloudError('')
+    setSyncState('Checking your secure business data…')
     try {
       const result = await withTimeout(
         supabase.from('business_data').select('data').eq('user_id', activeUser.id).maybeSingle(),
@@ -39,52 +78,87 @@ export default function AuthGate() {
         'Cloud request timed out. Check your connection and retry.'
       )
       if (result.error) throw result.error
+
       if (result.data?.data) {
-        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(result.data.data)) }
-        catch { setMessage('Cloud data loaded, but this device could not cache it. Keep a cloud connection active.') }
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(result.data.data))
       } else {
         let localData = initialData
         try {
           const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null')
           if (saved && typeof saved === 'object') localData = { ...initialData, ...saved }
-        } catch { /* use starter data */ }
+        } catch { /* use safe starter data */ }
+
         const { error: saveError } = await withTimeout(
-          supabase.from('business_data').upsert({ user_id: activeUser.id, data: localData }, { onConflict: 'user_id' }),
+          supabase.from('business_data').upsert(
+            { user_id: activeUser.id, data: localData },
+            { onConflict: 'user_id' }
+          ),
           12000,
           'Initial cloud save timed out.'
         )
         if (saveError) throw saveError
-        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(localData)) } catch { /* cloud copy remains safe */ }
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(localData))
       }
+
       setSyncEnabled(true)
-      setSyncState(navigator.onLine ? 'Cloud sync is active' : 'Offline · changes will wait to sync')
-    } catch (error) {
-      setMessage('Cloud is temporarily unavailable. Your local records are kept on this device. ' + (error?.message || 'Please retry later.'))
-      setSyncState('Cloud unavailable · local-only mode')
-    } finally {
+      setSyncState(navigator.onLine ? 'Cloud connection verified' : 'Offline · reconnect to sync')
       setReady(true)
+    } catch (error) {
+      const detail = friendlyAuthError(error)
+      setCloudError(detail)
+      setSyncState('Cloud data could not be verified')
+      setReady(false)
+      setSyncEnabled(false)
     }
   }
 
   useEffect(() => {
-    if (!supabase) return
+    if (!supabase) {
+      setSessionChecked(true)
+      return
+    }
+
     let alive = true
-    supabase.auth.getSession().then(async ({ data: { session } }) => {
-      if (!alive) return
-      setUser(session?.user ?? null)
-      if (session?.user) await loadBusinessData(session.user)
-      else setReady(true)
-    })
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (!alive) return
-      setUser(session?.user ?? null)
-      if (session?.user) {
-        window.setTimeout(() => { if (alive) loadBusinessData(session.user) }, 0)
-      } else {
-        setReady(true)
+    supabase.auth.getSession()
+      .then(async ({ data, error }) => {
+        if (!alive) return
+        if (error) throw error
+        const activeUser = data?.session?.user ?? null
+        setUser(activeUser)
+        if (activeUser) await loadBusinessData(activeUser)
+        setSessionChecked(true)
+      })
+      .catch(error => {
+        if (!alive) return
+        notify(friendlyAuthError(error), 'error')
+        setSessionChecked(true)
+      })
+
+    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!alive || event === 'INITIAL_SESSION') return
+      const activeUser = session?.user ?? null
+      if (event === 'PASSWORD_RECOVERY') {
+        setMode('reset')
+        setPassword('')
+        setConfirmPassword('')
+        notify('Choose a new password for your account.', 'success')
+        return
+      }
+      setUser(activeUser)
+      if (event === 'SIGNED_OUT' || !activeUser) {
+        setReady(false)
+        setSyncEnabled(false)
+        setCloudError('')
+        setSessionChecked(true)
+      } else if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
+        window.setTimeout(() => { if (alive) loadBusinessData(activeUser) }, 0)
       }
     })
-    return () => { alive = false; listener.subscription.unsubscribe() }
+
+    return () => {
+      alive = false
+      listener.subscription.unsubscribe()
+    }
   }, [])
 
   useEffect(() => {
@@ -93,9 +167,13 @@ export default function AuthGate() {
     let latestData = null
     let queue = Promise.resolve()
     let disposed = false
-    const save = (event) => {
+
+    const save = event => {
       latestData = event.detail
-      if (!navigator.onLine) { setSyncState('Offline · changes saved on this device'); return }
+      if (!navigator.onLine) {
+        setSyncState('Offline · changes saved on this device')
+        return
+      }
       setSyncState('Changes waiting to sync…')
       window.clearTimeout(timer)
       timer = window.setTimeout(() => {
@@ -107,7 +185,10 @@ export default function AuthGate() {
           for (let attempt = 0; attempt < 4; attempt += 1) {
             try {
               const result = await withTimeout(
-                supabase.from('business_data').upsert({ user_id: user.id, data: payload }, { onConflict: 'user_id' }),
+                supabase.from('business_data').upsert(
+                  { user_id: user.id, data: payload },
+                  { onConflict: 'user_id' }
+                ),
                 12000,
                 'Cloud save timed out'
               )
@@ -119,7 +200,10 @@ export default function AuthGate() {
               const status = Number(error?.status || error?.statusCode || 0)
               const retryable = !status || status === 408 || status === 429 || status >= 500
               if (!retryable || attempt === 3) break
-              await new Promise(resolve => window.setTimeout(resolve, Math.min(8000, 600 * (2 ** attempt)) + Math.floor(Math.random() * 300)))
+              await new Promise(resolve => window.setTimeout(
+                resolve,
+                Math.min(8000, 600 * (2 ** attempt)) + Math.floor(Math.random() * 300)
+              ))
             }
           }
           if (!disposed) setSyncState('Cloud save failed · local copy kept; retry when online')
@@ -130,11 +214,13 @@ export default function AuthGate() {
         })
       }, 700)
     }
+
     const online = () => {
       setSyncState('Back online · syncing latest changes…')
       if (latestData) save({ detail: latestData })
     }
     const offline = () => setSyncState('Offline · changes saved on this device')
+
     window.addEventListener('hisaabpro:data-updated', save)
     window.addEventListener('online', online)
     window.addEventListener('offline', offline)
@@ -167,58 +253,171 @@ export default function AuthGate() {
     return () => { supabase.removeChannel(channel) }
   }, [user, ready, syncEnabled])
 
-  const submit = async (event) => {
+  const submit = async event => {
     event.preventDefault()
-    if (!supabase) return
-    setBusy(true); setMessage('')
+    if (!supabase || busy) return
+    setBusy(true)
+    notify('')
     try {
+      const cleanEmail = email.trim().toLowerCase()
+      if (mode === 'signup' && password.length < 8) {
+        notify('Use a password with at least 8 characters.', 'error')
+        return
+      }
       const result = mode === 'signup'
-        ? await supabase.auth.signUp({ email: email.trim(), password })
-        : await supabase.auth.signInWithPassword({ email: email.trim(), password })
-      if (result.error) setMessage(result.error.message)
-      else if (mode === 'signup' && !result.data.session) setMessage('Account created. Check your email to confirm, then log in.')
-      else setMessage('Account ready. Loading your business…')
+        ? await supabase.auth.signUp({
+            email: cleanEmail,
+            password,
+            options: { emailRedirectTo: window.location.origin }
+          })
+        : await supabase.auth.signInWithPassword({ email: cleanEmail, password })
+
+      if (result.error) throw result.error
+      if (mode === 'signup' && !result.data.session) {
+        notify('Account created. Check your inbox (and spam folder) for the confirmation link before signing in.', 'success')
+      } else {
+        notify('Sign-in successful. Verifying your cloud workspace…', 'success')
+      }
+      setPassword('')
     } catch (error) {
-      setMessage('Could not reach the sign-in service. Check your internet connection and try again.')
+      notify(friendlyAuthError(error), 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const sendResetLink = async event => {
+    event.preventDefault()
+    if (!supabase || busy) return
+    setBusy(true)
+    notify('')
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(
+        email.trim().toLowerCase(),
+        { redirectTo: window.location.origin }
+      )
+      if (error) throw error
+      notify('If an account exists for this email, a password-reset link has been sent. Check your inbox and spam folder.', 'success')
+    } catch (error) {
+      notify(friendlyAuthError(error), 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const updatePassword = async event => {
+    event.preventDefault()
+    if (!supabase || busy) return
+    if (password.length < 8) {
+      notify('Your new password must contain at least 8 characters.', 'error')
+      return
+    }
+    if (password !== confirmPassword) {
+      notify('The passwords do not match.', 'error')
+      return
+    }
+    setBusy(true)
+    notify('')
+    try {
+      const { error } = await supabase.auth.updateUser({ password })
+      if (error) throw error
+      await supabase.auth.signOut()
+      setMode('login')
+      setPassword('')
+      setConfirmPassword('')
+      notify('Password updated. You can now sign in with your new password.', 'success')
+    } catch (error) {
+      notify(friendlyAuthError(error), 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const signOut = async () => {
+    if (busy) return
+    setBusy(true)
+    try {
+      const { error } = await supabase.auth.signOut()
+      if (error) throw error
+      setUser(null)
+      setReady(false)
+      setSyncEnabled(false)
+      setCloudError('')
+      setMode('login')
+      setPassword('')
+      notify('You have signed out safely.', 'success')
+    } catch (error) {
+      notify(friendlyAuthError(error), 'error')
     } finally {
       setBusy(false)
     }
   }
 
   if (!supabase) return <div className="auth-screen"><div className="auth-card setup-card">
-    <div className="auth-brand"><span>H</span><div><b>HisaabPro</b><small>VERSION 4.2 · RESILIENT CLOUD</small></div></div>
+    <div className="auth-brand"><span>H</span><div><b>HisaabPro</b><small>VERSION 5.0 · LOGIN SECURITY</small></div></div>
     <div className="auth-icon"><Cloud size={25}/></div>
-    <h1>Connect your secure cloud</h1>
-    <p>Login and cloud sync are ready in the app code. One-time Supabase setup is needed to activate them.</p>
-    <ol><li>Create a free Supabase project.</li><li>Run the SQL file <b>supabase/schema.sql</b> in its SQL Editor.</li><li>Add the Project URL and anon key as Vercel environment variables:</li></ol>
+    <h1>Secure cloud setup required</h1>
+    <p>Login cannot start until the Supabase project URL and public anon key are configured for this deployment.</p>
     <div className="env-code">VITE_SUPABASE_URL<br/>VITE_SUPABASE_ANON_KEY</div>
     <a className="auth-primary setup-link" href="https://supabase.com/dashboard" target="_blank" rel="noreferrer">Open Supabase dashboard</a>
-    <small className="auth-foot">Never put a service-role key in the browser or in GitHub.</small>
+    <small className="auth-foot">Never place a service-role key in the browser or commit private credentials to GitHub.</small>
   </div></div>
 
-  if (user && ready) return <><div className="cloud-status"><span><Cloud size={14}/>{syncState}</span><button onClick={() => supabase.auth.signOut()}><LogOut size={14}/> Sign out</button></div><div className="signed-in-app"><DashboardWithSync /></div></>
+  if (!sessionChecked) return <div className="auth-screen"><div className="auth-card"><div className="auth-icon"><ShieldCheck size={25}/></div><h1>Checking your session</h1><p>Verifying your account securely…</p></div></div>
+
+  if (user && !ready && cloudError) return <div className="auth-screen"><div className="auth-card">
+    <div className="auth-icon auth-icon-error"><AlertCircle size={25}/></div>
+    <h1>Cloud data unavailable</h1>
+    <p>Your account is signed in, but HisaabPro could not verify its cloud data. The dashboard is locked to prevent accidental local-only use.</p>
+    <div className="auth-message auth-message-error">{cloudError}</div>
+    <button className="auth-primary" onClick={() => loadBusinessData(user)}><RefreshCw size={16}/> Retry cloud connection</button>
+    <button className="auth-secondary-button" onClick={signOut}>Sign out</button>
+  </div></div>
 
   if (user && !ready) return <div className="auth-screen"><div className="auth-card"><div className="auth-icon"><Cloud size={25}/></div><h1>Preparing your workspace</h1><p>{syncState}</p></div></div>
 
+  if (user && ready) return <><div className="cloud-status"><span><Cloud size={14}/>{syncState}</span><button onClick={signOut} disabled={busy}><LogOut size={14}/> Sign out</button></div><div className="signed-in-app"><Dashboard /></div></>
+
+  const changeMode = nextMode => {
+    setMode(nextMode)
+    setPassword('')
+    setConfirmPassword('')
+    setShowPassword(false)
+    notify('')
+  }
+
   return <div className="auth-screen"><div className="auth-card">
-    <div className="auth-brand"><span>H</span><div><b>HisaabPro</b><small>BUSINESS MANAGER</small></div></div>
+    <div className="auth-brand"><span>H</span><div><b>HisaabPro</b><small>VERSION 5.0 · SECURE BUSINESS MANAGER</small></div></div>
     <div className="auth-icon"><LockKeyhole size={25}/></div>
-    <h1>{mode === 'signup' ? 'Create your account' : 'Welcome back'}</h1>
-    <p>{mode === 'signup' ? 'Start keeping your business books safely in the cloud.' : 'Sign in to access your business from any device.'}</p>
-    <form onSubmit={submit} className="auth-form">
-      <label><span><Mail size={15}/> Email address</span><input type="email" autoComplete="email" required value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com"/></label>
-      <label><span><LockKeyhole size={15}/> Password</span><input type="password" autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} minLength="8" required value={password} onChange={e=>setPassword(e.target.value)} placeholder="At least 8 characters"/></label>
-      <button className="auth-primary" disabled={busy}>{busy ? 'Please wait…' : mode === 'signup' ? <><UserPlus size={17}/> Create account</> : <><LogIn size={17}/> Sign in</>}</button>
-    </form>
-    {message && <div className="auth-message">{message}</div>}
-    <div className="auth-switch">{mode === 'signup' ? 'Already have an account?' : 'New to HisaabPro?'} <button onClick={()=>{setMode(mode === 'signup' ? 'login' : 'signup');setMessage('')}}>{mode === 'signup' ? 'Sign in' : 'Create account'}</button></div>
-    <div className="auth-secure"><ShieldCheck size={15}/> Your business data is private to your account.</div>
+    <h1>{mode === 'signup' ? 'Create your account' : mode === 'forgot' ? 'Reset your password' : mode === 'reset' ? 'Choose a new password' : 'Welcome back'}</h1>
+    <p>{mode === 'signup'
+      ? 'Create a secure account to access your business workspace.'
+      : mode === 'forgot'
+        ? 'Enter your account email and we will send a password-reset link.'
+        : mode === 'reset'
+          ? 'Choose a new password you have not used here before.'
+          : 'Sign in to securely access your HisaabPro workspace.'}</p>
+
+    {mode === 'forgot' ? <form onSubmit={sendResetLink} className="auth-form">
+      <label><span><Mail size={15}/> Email address</span><input type="email" autoComplete="email" required maxLength="254" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com"/></label>
+      <button className="auth-primary" disabled={busy}>{busy ? 'Sending…' : <><Mail size={17}/> Send reset link</>}</button>
+    </form> : <form onSubmit={mode === 'reset' ? updatePassword : submit} className="auth-form">
+      {mode !== 'reset' && <label><span><Mail size={15}/> Email address</span><input type="email" autoComplete="email" required maxLength="254" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com"/></label>}
+      <label><span><LockKeyhole size={15}/> {mode === 'reset' ? 'New password' : 'Password'}</span><div className="auth-password-wrap"><input type={showPassword ? 'text' : 'password'} autoComplete={mode === 'signup' || mode === 'reset' ? 'new-password' : 'current-password'} minLength="8" maxLength="72" required value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 8 characters"/><button type="button" className="auth-password-toggle" onClick={() => setShowPassword(value => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? <EyeOff size={17}/> : <Eye size={17}/>}</button></div></label>
+      {(mode === 'signup' || mode === 'reset') && <label><span><KeyRound size={15}/> Confirm password</span><input type={showPassword ? 'text' : 'password'} autoComplete="new-password" minLength="8" maxLength="72" required value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} placeholder="Enter the password again"/></label>}
+      {mode === 'login' && <div className="auth-forgot-row"><button type="button" onClick={() => changeMode('forgot')}>Forgot password?</button></div>}
+      {mode === 'signup' && <p className="auth-password-hint">Use at least 8 characters. Never share your password with anyone.</p>}
+      <button className="auth-primary" disabled={busy}>{busy ? 'Please wait…' : mode === 'signup' ? <><UserPlus size={17}/> Create account</> : mode === 'reset' ? <><KeyRound size={17}/> Update password</> : <><LogIn size={17}/> Sign in</>}</button>
+    </form>}
+
+    {message && <div className={'auth-message ' + (messageType === 'error' ? 'auth-message-error' : messageType === 'success' ? 'auth-message-success' : '')} role="status">{messageType === 'error' ? <AlertCircle size={15}/> : messageType === 'success' ? <CheckCircle2 size={15}/> : null}<span>{message}</span></div>}
+    <div className="auth-switch">
+      {mode === 'forgot' || mode === 'reset'
+        ? <button onClick={() => changeMode('login')}>Back to sign in</button>
+        : mode === 'signup'
+          ? <>Already have an account? <button onClick={() => changeMode('login')}>Sign in</button></>
+          : <>New to HisaabPro? <button onClick={() => changeMode('signup')}>Create account</button></>}
+    </div>
+    <div className="auth-secure"><ShieldCheck size={15}/> Passwords are handled by Supabase Auth, not stored in HisaabPro tables.</div>
   </div></div>
 }
-
-function DashboardWithSync() {
-  // The dashboard dispatches this event whenever its local data changes.
-  return <Dashboard />
-}
-
-import Dashboard from './App.jsx'
