@@ -38,3 +38,8 @@
 .auth-secondary-button:hover{background:#f7f9fb}
 .auth-primary:focus-visible,.auth-password-toggle:focus-visible,.auth-switch button:focus-visible,.auth-forgot-row button:focus-visible{outline:3px solid #31b78e55;outline-offset:2px}
 .auth-primary:disabled{cursor:wait}
+
+.email-summary{display:grid;gap:6px;padding:13px;border:1px solid #e8edf1;border-radius:10px;background:#f8fafb;color:#344256}.email-summary b{font-size:12px}.email-summary span{font-size:10px;color:#8995a4}.email-summary strong{font:800 19px Manrope;color:#159b76}
+
+.setting-input{width:min(100%,260px);border:1px solid #e1e7ee;border-radius:8px;padding:9px 10px;font-size:11px;color:#26364a;background:#fff}.setting-input:focus{outline:0;border-color:#36b891;box-shadow:0 0 0 3px #36b89118}
+@media(max-width:760px){.setting-input{width:100%;max-width:190px}}

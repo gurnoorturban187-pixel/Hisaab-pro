@@ -1,0 +1,4 @@
+project_id = "hisaabpro"
+
+[functions.send-business-email]
+verify_jwt = true
