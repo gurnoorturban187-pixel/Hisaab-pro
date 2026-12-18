@@ -4,7 +4,7 @@ import {
   LayoutDashboard, ReceiptText, ShoppingCart, Wallet, Package, Users,
   ChartNoAxesCombined, Settings, Plus, Search, Download, Bell, Menu, X, FileText, Percent,
   Trash2, Boxes, TrendingUp, ArrowUpRight, IndianRupee, MoreHorizontal,
-  CircleAlert, FileDown, RotateCcw, ChevronRight, House, ScanLine, CirclePlus
+  CircleAlert, FileDown, RotateCcw, ChevronRight, House, ScanLine, CirclePlus, Mail
 } from 'lucide-react'
 
 const STORAGE_KEY = 'hisaabpro-v1'
