@@ -9,8 +9,7 @@ import {
 const STORAGE_KEY = 'hisaabpro-v1'
 const blankData = {
   sales: [], purchases: [], expenses: [],
-  products: [{ id: 1, name: 'Sample product', sku: 'SKU-001', price: 499, cost: 320, stock: 18 }],
-  customers: [{ id: 1, name: 'Walk-in customer', phone: '', due: 0 }]
+  products: [], customers: []
 }
 const readStore = () => {
   try {
