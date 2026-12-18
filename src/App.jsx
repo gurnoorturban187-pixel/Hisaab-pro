@@ -114,7 +114,7 @@ export default function App() {
     const total = Number(sale.amount || 0) + gst
     const w = window.open('', '_blank', 'width=800,height=900')
     if (!w) { flash('Allow pop-ups to print the invoice'); return }
-    w.document.write(`<!doctype html><html><head><title>Invoice ${sale.id}</title><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font:14px Arial,sans-serif;color:#172437;padding:36px;max-width:760px;margin:auto}h1{margin:0;color:#159b76}.muted{color:#667487}.head{display:flex;justify-content:space-between;border-bottom:2px solid #159b76;padding-bottom:18px}.box{margin:24px 0;padding:14px;background:#f5f8fa;border-radius:8px}table{width:100%;border-collapse:collapse;margin-top:24px}td,th{padding:13px;border-bottom:1px solid #e5ebef;text-align:left}.right{text-align:right}.total{font-size:20px;font-weight:bold}.print{padding:10px 16px;background:#159b76;color:white;border:0;border-radius:8px}@media print{.print{display:none}body{padding:0}}</style></head><body><div class="head"><div><h1>HisaabPro</h1><p class="muted">BUSINESS INVOICE</p></div><div><b>Invoice #${sale.id}</b><p>${sale.date}</p></div></div><div class="box"><b>Bill to</b><p>${escapeHtml(sale.name)}</p></div><table><thead><tr><th>Description</th><th class="right">Taxable value</th></tr></thead><tbody><tr><td>${escapeHtml(sale.note || 'Business sale')}</td><td class="right">${money(sale.amount)}</td></tr></tbody></table><table><tbody><tr><td>GST (${Number(sale.gstRate || 0)}%)</td><td class="right">${money(gst)}</td></tr><tr class="total"><td>Grand total</td><td class="right">${money(total)}</td></tr></tbody></table><p class="muted">This is a generated sales invoice draft. Add verified business GSTIN, address and invoice numbering before using it as a tax invoice.</p><button class="print" onclick="window.print()">Print / Save PDF</button></body></html>`)
+    w.document.write(`<!doctype html><html><head><title>Invoice ${escapeHtml(sale.id)}</title><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font:14px Arial,sans-serif;color:#172437;padding:36px;max-width:760px;margin:auto}h1{margin:0;color:#159b76}.muted{color:#667487}.head{display:flex;justify-content:space-between;border-bottom:2px solid #159b76;padding-bottom:18px}.box{margin:24px 0;padding:14px;background:#f5f8fa;border-radius:8px}table{width:100%;border-collapse:collapse;margin-top:24px}td,th{padding:13px;border-bottom:1px solid #e5ebef;text-align:left}.right{text-align:right}.total{font-size:20px;font-weight:bold}.print{padding:10px 16px;background:#159b76;color:white;border:0;border-radius:8px}@media print{.print{display:none}body{padding:0}}</style></head><body><div class="head"><div><h1>HisaabPro</h1><p class="muted">BUSINESS INVOICE</p></div><div><b>Invoice #${escapeHtml(sale.id)}</b><p>${escapeHtml(sale.date)}</p></div></div><div class="box"><b>Bill to</b><p>${escapeHtml(sale.name)}</p></div><table><thead><tr><th>Description</th><th class="right">Taxable value</th></tr></thead><tbody><tr><td>${escapeHtml(sale.note || 'Business sale')}</td><td class="right">${money(sale.amount)}</td></tr></tbody></table><table><tbody><tr><td>GST (${Number(sale.gstRate || 0)}%)</td><td class="right">${money(gst)}</td></tr><tr class="total"><td>Grand total</td><td class="right">${money(total)}</td></tr></tbody></table><p class="muted">This is a generated sales invoice draft. Add verified business GSTIN, address and invoice numbering before using it as a tax invoice.</p><button class="print" onclick="window.print()">Print / Save PDF</button></body></html>`)
     w.document.close()
     w.focus()
   }
@@ -155,7 +155,12 @@ export default function App() {
     for (const [key, label] of [['sales','Sale'],['purchases','Purchase'],['expenses','Expense']]) {
       data[key].forEach(x => rows.push([label,x.date,x.name,x.amount,x.gstRate || 0,Number(x.amount || 0) * Number(x.gstRate || 0) / 100,x.cost || '',x.qty || '',x.note || '']))
     }
-    const csv = rows.map(r => r.map(v => '"' + String(v ?? '').replaceAll('"','""') + '"').join(',')).join('\n')
+    const csvCell = value => {
+      const text = String(value ?? '')
+      const safe = /^[\\s]*[=+@-]/.test(text) ? "'" + text : text
+      return '"' + safe.replaceAll('"', '""') + '"'
+    }
+    const csv = rows.map(r => r.map(csvCell).join(',')).join('\\n')
     const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }))
     const a = document.createElement('a'); a.href = url; a.download = 'hisaabpro-transactions.csv'; a.click(); URL.revokeObjectURL(url)
     flash('CSV export downloaded')
@@ -168,11 +173,12 @@ export default function App() {
   const importBackup = e => {
     const file = e.target.files?.[0]
     if (!file) return
+    if (file.size > 10 * 1024 * 1024) { flash('Backup file is too large (maximum 10 MB)'); e.target.value = ''; return }
     const reader = new FileReader()
     reader.onload = () => {
       try {
         const parsed = JSON.parse(String(reader.result))
-        if (!parsed || !Array.isArray(parsed.sales) || !Array.isArray(parsed.products)) throw new Error('Invalid backup')
+        if (!parsed || !['sales','purchases','expenses','products','customers'].every(key => Array.isArray(parsed[key]))) throw new Error('Invalid backup')
         if (!window.confirm('Replace the current data with this backup?')) return
         setData({ ...blankData, ...parsed }); flash('Backup restored')
       } catch { flash('Could not read this backup file') }
