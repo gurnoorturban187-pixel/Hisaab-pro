@@ -196,7 +196,7 @@ export default function App() {
   const sendInvoiceEmail = async () => {
     if (!emailSale || !supabase) { flash('Email service is not configured'); return }
     const recipient = emailRecipient.trim()
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(recipient)) { flash('Enter a valid customer email address'); return }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) { flash('Enter a valid customer email address'); return }
     setEmailBusy(true)
     try {
       const { data: result, error } = await supabase.functions.invoke('send-business-email', {
