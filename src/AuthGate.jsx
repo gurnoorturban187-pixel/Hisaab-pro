@@ -30,9 +30,7 @@ const withTimeout = (request, ms, message) => new Promise((resolve, reject) => {
 })
 
 const initialData = {
-  sales: [], purchases: [], expenses: [],
-  products: [{ id: 1, name: 'Sample product', sku: 'SKU-001', price: 499, cost: 320, stock: 18 }],
-  customers: [{ id: 1, name: 'Walk-in customer', phone: '', due: 0 }]
+  sales: [], purchases: [], expenses: [], products: [], customers: []
 }
 
 function friendlyAuthError(error) {
@@ -86,8 +84,8 @@ export default function AuthGate() {
       } else {
         let localData = initialData
         const localOwner = localStorage.getItem(LOCAL_OWNER_KEY)
-        // Import legacy local data only once, and never carry it across accounts.
-        if (!localOwner || localOwner === activeUser.id) {
+        // Only migrate data already tagged to this same account. Untagged browser data may belong to another person.
+        if (localOwner === activeUser.id) {
           try {
             const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null')
             if (saved && typeof saved === 'object') localData = { ...initialData, ...saved }
@@ -413,7 +411,7 @@ export default function AuthGate() {
       <button className="auth-primary" disabled={busy}>{busy ? 'Sending…' : <><Mail size={17}/> Send reset link</>}</button>
     </form> : <form onSubmit={mode === 'reset' ? updatePassword : submit} className="auth-form">
       {mode !== 'reset' && <label><span><Mail size={15}/> Email address</span><input type="email" autoComplete="email" required maxLength="254" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com"/></label>}
-      <label><span><LockKeyhole size={15}/> {mode === 'reset' ? 'New password' : 'Password'}</span><div className="auth-password-wrap"><input type={showPassword ? 'text' : 'password'} autoComplete={mode === 'signup' || mode === 'reset' ? 'new-password' : 'current-password'} minLength="8" maxLength="72" required value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 8 characters"/><button type="button" className="auth-password-toggle" onClick={() => setShowPassword(value => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? <EyeOff size={17}/> : <Eye size={17}/>}</button></div></label>
+      <label><span><LockKeyhole size={15}/> {mode === 'reset' ? 'New password' : 'Password'}</span><div className="auth-password-wrap"><input type={showPassword ? 'text' : 'password'} autoComplete={mode === 'signup' || mode === 'reset' ? 'new-password' : 'current-password'} minLength="8" maxLength="128" required value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 8 characters"/><button type="button" className="auth-password-toggle" onClick={() => setShowPassword(value => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? <EyeOff size={17}/> : <Eye size={17}/>}</button></div></label>
       {(mode === 'signup' || mode === 'reset') && <label><span><KeyRound size={15}/> Confirm password</span><input type={showPassword ? 'text' : 'password'} autoComplete="new-password" minLength="8" maxLength="72" required value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} placeholder="Enter the password again"/></label>}
       {mode === 'login' && <div className="auth-forgot-row"><button type="button" onClick={() => changeMode('forgot')}>Forgot password?</button></div>}
       {mode === 'signup' && <p className="auth-password-hint">Use at least 8 characters. Never share your password with anyone.</p>}
