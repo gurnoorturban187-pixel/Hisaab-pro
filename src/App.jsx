@@ -157,7 +157,7 @@ export default function App() {
     }
     const csvCell = value => {
       const text = String(value ?? '')
-      const safe = /^[\\s]*[=+@-]/.test(text) ? "'" + text : text
+      const safe = /^[=+@-]/.test(text.trimStart()) ? "'" + text : text
       return '"' + safe.replaceAll('"', '""') + '"'
     }
     const csv = rows.map(r => r.map(csvCell).join(',')).join('\\n')
