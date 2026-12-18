@@ -13,7 +13,7 @@ const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
 const supabase = supabaseUrl && supabaseAnonKey ? createClient(supabaseUrl, supabaseAnonKey) : null
 const blankData = {
   sales: [], purchases: [], expenses: [],
-  products: [], customers: []
+  products: [], customers: [], businessName: 'My Business'
 }
 const readStore = () => {
   try {
@@ -202,7 +202,7 @@ export default function App() {
       const { data: result, error } = await supabase.functions.invoke('send-business-email', {
         body: {
           type: 'invoice', recipientEmail: recipient, recipientName: emailSale.name,
-          businessName: 'My Business', invoiceNumber: String(emailSale.id),
+          businessName: (data.businessName || 'My Business').trim().slice(0, 120), invoiceNumber: String(emailSale.id),
           amount: Number(emailSale.amount || 0), message: emailSale.note || 'Thank you for your business.',
           items: [{ description: emailSale.note || emailSale.name || 'Business sale', quantity: Number(emailSale.qty || 1), total: Number(emailSale.amount || 0) }]
         }
