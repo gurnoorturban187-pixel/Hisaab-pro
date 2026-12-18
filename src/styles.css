@@ -38,3 +38,5 @@
 .auth-secondary-button:hover{background:#f7f9fb}
 .auth-primary:focus-visible,.auth-password-toggle:focus-visible,.auth-switch button:focus-visible,.auth-forgot-row button:focus-visible{outline:3px solid #31b78e55;outline-offset:2px}
 .auth-primary:disabled{cursor:wait}
+
+.email-summary{display:grid;gap:6px;padding:13px;border:1px solid #e8edf1;border-radius:10px;background:#f8fafb;color:#344256}.email-summary b{font-size:12px}.email-summary span{font-size:10px;color:#8995a4}.email-summary strong{font:800 19px Manrope;color:#159b76}
