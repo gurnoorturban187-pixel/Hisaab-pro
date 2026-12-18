@@ -20,6 +20,7 @@ const supabase = url && anonKey
   : null
 
 const STORAGE_KEY = 'hisaabpro-v1'
+const LOCAL_OWNER_KEY = 'hisaabpro-local-owner'
 const withTimeout = (request, ms, message) => new Promise((resolve, reject) => {
   const timer = window.setTimeout(() => reject(new Error(message)), ms)
   Promise.resolve(request).then(
@@ -81,12 +82,17 @@ export default function AuthGate() {
 
       if (result.data?.data) {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(result.data.data))
+        localStorage.setItem(LOCAL_OWNER_KEY, activeUser.id)
       } else {
         let localData = initialData
-        try {
-          const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null')
-          if (saved && typeof saved === 'object') localData = { ...initialData, ...saved }
-        } catch { /* use safe starter data */ }
+        const localOwner = localStorage.getItem(LOCAL_OWNER_KEY)
+        // Import legacy local data only once, and never carry it across accounts.
+        if (!localOwner || localOwner === activeUser.id) {
+          try {
+            const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null')
+            if (saved && typeof saved === 'object') localData = { ...initialData, ...saved }
+          } catch { /* use safe starter data */ }
+        }
 
         const { error: saveError } = await withTimeout(
           supabase.from('business_data').upsert(
@@ -98,6 +104,7 @@ export default function AuthGate() {
         )
         if (saveError) throw saveError
         localStorage.setItem(STORAGE_KEY, JSON.stringify(localData))
+        localStorage.setItem(LOCAL_OWNER_KEY, activeUser.id)
       }
 
       setSyncEnabled(true)
@@ -138,6 +145,9 @@ export default function AuthGate() {
       if (!alive || event === 'INITIAL_SESSION') return
       const activeUser = session?.user ?? null
       if (event === 'PASSWORD_RECOVERY') {
+        setUser(null)
+        setReady(false)
+        setSyncEnabled(false)
         setMode('reset')
         setPassword('')
         setConfirmPassword('')
