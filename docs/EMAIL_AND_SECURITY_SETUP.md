@@ -23,7 +23,7 @@ Set these Supabase Edge Function secrets:
 
 SUPABASE_URL and SUPABASE_ANON_KEY are provided by the Supabase Edge Function runtime. Deploy with JWT verification enabled. Apply supabase/migrations/202612180001_business_email_quota.sql first. The function validates the Supabase access token and limits each account to 10 send attempts per hour.
 
-The frontend does not yet have a customer email field or send-email screen. This is backend foundation only; do not advertise email sending as available until the UI is connected and delivery is tested end to end.
+The dashboard now supports saving a customer's email address and opening an Email Invoice action from a sale. It sends through the Edge Function after the user confirms the recipient. The current UI uses the placeholder business name “My Business”; replace that with a verified business profile setting before production. Payment-reminder and statement templates exist in the backend but do not yet have dashboard workflows. Delivery still requires configuration and end-to-end testing.
 
 ## Security notes
 - Never expose RESEND_API_KEY, Supabase service-role keys, SMTP passwords, or other private credentials in VITE_* variables, browser code, screenshots, or Git.
