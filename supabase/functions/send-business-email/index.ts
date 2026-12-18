@@ -43,7 +43,11 @@ Deno.serve(async req => {
   if (authResult.error || !authResult.data.user) return reply(401, { error: "Session invalid or expired" }, origin)
 
   let data: any
-  try { data = await req.json() } catch { return reply(400, { error: "Invalid JSON" }, origin) }
+  try {
+    const rawBody = await req.text()
+    if (new TextEncoder().encode(rawBody).byteLength > 32000) return reply(413, { error: "Request too large" }, origin)
+    data = JSON.parse(rawBody)
+  } catch { return reply(400, { error: "Invalid JSON" }, origin) }
   const allowedTypes = ["invoice", "payment_reminder", "statement"]
   if (!data || !allowedTypes.includes(data.type) || !validEmail(data.recipientEmail) ||
       typeof data.businessName !== "string" || data.businessName.trim().length < 1 || data.businessName.length > 120 ||
